@@ -1,0 +1,9 @@
+[Unit]
+Description=Forecast test daily at 1:10 PM (clear of the trading bot's 4:30 AM run)
+
+[Timer]
+OnCalendar=*-*-* 13:10:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
