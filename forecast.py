@@ -32,6 +32,8 @@ TG_ENV = Path("/etc/autogod/telegram.env")  # AutogodATL2bot; read by reference,
 PER_DAY, PER_EVENT, PER_TOPIC = 30, 1, 8  # one per event: a "who wins X" event has dozens of correlated markets
 MIN_VOL24, P_LO, P_HI = 5_000, 0.05, 0.95
 EDGE, STAKE = 0.10, 10.0
+ODDS_WORDS = ("polymarket", "kalshi", "manifold", "metaculus", "predictit", "odds", "betting", "sportsbook",
+              "bookmaker", "implied probability", "prediction market")
 # first tag that matches wins; anything else is "other"
 TOPICS = ["Esports", "Sports", "Politics", "Elections", "Crypto", "Economy", "Finance", "Business", "Tech", "AI",
           "Science", "Weather", "Culture", "Pop Culture", "Entertainment", "World", "Geopolitics"]
@@ -112,8 +114,12 @@ def news(question):
         res = get(f"{SEARX}?{urllib.parse.urlencode({'q': question, 'format': 'json'})}", timeout=20)["results"]
     except Exception as e:
         return f"(search failed: {type(e).__name__})"
+    # drop anything quoting market/bookmaker odds: the 2026-12-11 test run had Qwen reading "Polymarket had them at 8%"
+    # back out of the news, which is copying the price, not forecasting
+    clean = [r for r in res if not any(w in f"{r.get('url')} {r.get('title')} {r.get('content')}".lower()
+                                       for w in ODDS_WORDS)]
     lines = [f"- {r.get('title')} ({r.get('publishedDate') or 'undated'}): {(r.get('content') or '')[:300]}"
-             for r in res[:5]]
+             for r in clean[:5]]
     return "\n".join(lines) or "(no results)"
 
 
