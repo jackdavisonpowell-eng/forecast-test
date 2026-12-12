@@ -155,7 +155,7 @@ def wait_for_farm():
 
 def ask_json(prompt, schema, temperature=0.7, session="forecast"):
     """One Qwen call through the AUTOGOD pool at low priority; llama.cpp enforces the JSON shape."""
-    body = {"model": MODEL, "max_tokens": 6000, "temperature": temperature,
+    body = {"model": MODEL, "max_tokens": 12000, "temperature": temperature,
             "messages": [{"role": "user", "content": prompt}],
             "response_format": {"type": "json_schema", "json_schema": {"name": "out", "schema": schema}}}
     wait_for_farm()
@@ -163,7 +163,10 @@ def ask_json(prompt, schema, temperature=0.7, session="forecast"):
         "Content-Type": "application/json", "X-Autogod-Class": "agent", "X-Autogod-Priority": "low",
         "X-Autogod-Session": session})
     with urllib.request.urlopen(req, timeout=900) as r:
-        return json.loads(json.load(r)["choices"][0]["message"]["content"])
+        choice = json.load(r)["choices"][0]
+    if choice.get("finish_reason") == "length":  # it thought until the budget ran out and never wrote the answer
+        raise ValueError("out of tokens before the answer")
+    return json.loads(choice["message"]["content"])
 
 
 def days_left(end):

@@ -3,6 +3,7 @@ SearXNG runs them, and the top two pages are read. Anything that quotes market o
 whole, page text sentence by sentence (v0.1's test run read "Polymarket had them at 8%" back out of the news).
 """
 import re
+import time
 import urllib.parse
 import urllib.request
 
@@ -10,6 +11,7 @@ SEARX = "http://127.0.0.1:11530/search"
 ODDS_WORDS = ("polymarket", "kalshi", "manifold", "metaculus", "predictit", "odds", "betting", "sportsbook",
               "bookmaker", "implied probability", "prediction market", "bettors", "wager")
 PER_QUERY, MAX_RESULTS, PAGES, PAGE_CHARS = 4, 10, 2, 1800
+MIN_RAW, MIN_SOURCES = 5, 3
 UA = "jack-forecast-test/0.2"
 QUERY_SCHEMA = {"type": "object", "properties": {
     "queries": {"type": "array", "items": {"type": "string"}, "minItems": 2, "maxItems": 3}}, "required": ["queries"]}
@@ -34,10 +36,17 @@ def plan(ask_json, question: str, rules: str, today: str) -> list[str]:
 
 
 def search(query: str, get_json) -> list[dict]:
-    try:
-        res = get_json(f"{SEARX}?{urllib.parse.urlencode({'q': query, 'format': 'json'})}", timeout=20)["results"]
-    except Exception:
-        return []
+    """Up to PER_QUERY clean results. SearXNG's engines flake under load (2026-12-11: a run got 4 generic Wikipedia
+    hits for a query that returns 29 good ones a minute later), so a thin answer is retried once."""
+    res = []
+    for attempt in range(2):
+        try:
+            res = get_json(f"{SEARX}?{urllib.parse.urlencode({'q': query, 'format': 'json'})}", timeout=20)["results"]
+        except Exception:
+            res = []
+        if len(res) >= MIN_RAW:
+            break
+        time.sleep(8)
     return [r for r in res if not leaky(f"{r.get('url')} {r.get('title')} {r.get('content')}")][:PER_QUERY]
 
 
@@ -59,8 +68,12 @@ def page_text(url: str) -> str:
     return " ".join(s for s in sentences if not leaky(s))[:PAGE_CHARS]
 
 
+class ThinEvidence(Exception):
+    """Too few sources to forecast on: skip the question rather than score a search outage as Qwen's judgment."""
+
+
 def gather(ask_json, get_json, question: str, rules: str, today: str) -> tuple[list[str], str]:
-    """(the searches, an evidence block for the prompt)."""
+    """(the searches, an evidence block for the prompt). Raises ThinEvidence under MIN_SOURCES results."""
     queries = plan(ask_json, question, rules, today)
     seen, results = set(), []
     for q in queries:
@@ -69,6 +82,8 @@ def gather(ask_json, get_json, question: str, rules: str, today: str) -> tuple[l
                 seen.add(r.get("url"))
                 results.append(r)
     results = results[:MAX_RESULTS]
+    if len(results) < MIN_SOURCES:
+        raise ThinEvidence(f"{len(results)} sources from {len(queries)} searches")
     lines = [f"[{i + 1}] {r.get('title')} ({r.get('publishedDate') or 'undated'}) {r.get('url')}\n"
              f"    {(r.get('content') or '')[:300]}" for i, r in enumerate(results)]
     pages = []
