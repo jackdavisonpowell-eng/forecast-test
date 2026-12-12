@@ -1,3 +1,4 @@
 forecast.db
+forecast.db.bak-*
 *.log
 __pycache__/
